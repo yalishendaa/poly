@@ -1,0 +1,21 @@
+{
+  "name": "poly",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start:paper:url": "npm run build && node dist/cli.js",
+    "tsc:check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.4",
+    "@types/ws": "^8.5.10",
+    "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "axios": "^1.7.7",
+    "dotenv": "^17.2.3",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,110 @@
+import axios from 'axios';
+
+const CLOB_API = 'https://clob.polymarket.com';
+
+export interface ClobToken {
+  token_id: string;    // numeric ERC1155 id as string
+  outcome: string;
+}
+export interface ClobMarket {
+  condition_id: string;
+  question_id: string;
+  market_slug: string;
+  tokens: ClobToken[];
+  minimum_tick_size?: string;
+  min_incentive_size?: string;
+  max_incentive_spread?: string;
+  rewards?: {
+    min_size?: number;
+    max_spread?: number;
+  };
+}
+
+/** Пагинируем /markets и собираем только рынки из нужных market_slug */
+export async function fetchClobMarketsBySlugs(slugs: Set<string>, maxPages = 80): Promise<ClobMarket[]> {
+  const target = new Set(Array.from(slugs).filter(Boolean));
+  const found: ClobMarket[] = [];
+  const have = new Set<string>();
+  let cursor = '';
+  let pages = 0;
+
+  if (target.size === 0) return [];
+
+  // diag
+  console.log(`[diag] CLOB scan start, want slugs=${target.size}`);
+
+  while (pages < maxPages) {
+    const url = `${CLOB_API}/markets${cursor ? `?next_cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const res = await axios.get(url, { timeout: 20000 });
+    const data = res.data?.data as any[] | undefined;
+
+    if (Array.isArray(data)) {
+      for (const m of data) {
+        const slug = String(m.market_slug ?? '');
+        if (!target.has(slug) || have.has(slug)) continue;
+
+        found.push({
+          condition_id: String(m.condition_id ?? ''),
+          question_id: String(m.question_id ?? ''),
+          market_slug: slug,
+          tokens: Array.isArray(m.tokens) ? m.tokens.map((t: any) => ({
+            token_id: String(t.token_id ?? ''),
+            outcome: String(t.outcome ?? ''),
+          })) : [],
+          minimum_tick_size: m.minimum_tick_size,
+          min_incentive_size: m.min_incentive_size,
+          max_incentive_spread: m.max_incentive_spread,
+          rewards: m.rewards
+        });
+        have.add(slug);
+        if (have.size === target.size) break;
+      }
+    }
+
+    // diag
+    console.log(`[diag] page=${pages} have=${have.size}/${target.size} cursor=${res.data?.next_cursor || ''}`);
+
+    if (have.size === target.size) break;
+    const nc = String(res.data?.next_cursor ?? '');
+    if (!nc || nc === 'LTE=') break; // конец пагинации
+    cursor = nc;
+    pages++;
+  }
+
+  if (found.length === 0) {
+    console.log('[diag] CLOB scan found 0, will try per-slug fetch...');
+  }
+  return found;
+}
+
+/** Явный фоллбек: тянем рынки по каждому слагу по отдельности (быстрее «нащупывает» редкие кейсы) */
+export async function fetchClobMarketsPerSlug(slugs: Set<string>): Promise<ClobMarket[]> {
+  const out: ClobMarket[] = [];
+  for (const s of slugs) {
+    if (!s) continue;
+    const url = `${CLOB_API}/markets?market_slug=${encodeURIComponent(s)}`;
+    try {
+      const res = await axios.get(url, { timeout: 15000 });
+      const arr = Array.isArray(res.data) ? res.data : [];
+      for (const m of arr) {
+        out.push({
+          condition_id: String(m.condition_id ?? ''),
+          question_id: String(m.question_id ?? ''),
+          market_slug: String(m.market_slug ?? ''),
+          tokens: Array.isArray(m.tokens) ? m.tokens.map((t: any) => ({
+            token_id: String(t.token_id ?? ''),
+            outcome: String(t.outcome ?? ''),
+          })) : [],
+          minimum_tick_size: m.minimum_tick_size,
+          min_incentive_size: m.min_incentive_size,
+          max_incentive_spread: m.max_incentive_spread,
+          rewards: m.rewards
+        });
+      }
+      console.log(`[diag] per-slug '${s}' matched=${arr.length}`);
+    } catch {
+      console.log(`[diag] per-slug '${s}' request failed`);
+    }
+  }
+  return out;
+}
